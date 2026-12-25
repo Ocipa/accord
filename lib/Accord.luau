@@ -68,7 +68,7 @@ export type Set<T> = {
 -- about 5 ns on every method call, so don't rename either one.
 type Internals = {
 	_value: any,
-	_connectionsHead: Signal.ConnectionNode?, -- `false` when empty, see Signal.Connectable
+	_connectionsHead: Signal.ConnectionNode?, -- `false` when empty, see Connectable in Signal
 }
 
 -- Stops once a handler has set a newer value, because every handler already got
@@ -83,7 +83,7 @@ local function fire(self: Internals, value: any, oldValue: any)
 		if connection.connected then
 			Signal.runHandler(connection._fn, value, oldValue)
 
-			-- NaN is never equal to itself, so NaN after NaN isn't a newer value.
+			-- NaN is never equal to itself, but NaN after NaN isn't a newer value.
 			local newest = self._value
 			if not rawequal(newest, value) and (newest == newest or value == value) then
 				return

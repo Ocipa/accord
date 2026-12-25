@@ -73,7 +73,7 @@ Write the type of a collection on the table that you pass in, as the examples do
 - Tables are edited in place and never copied. After an edit, handlers get the same table as `value` and `oldValue`.
 - On `.dict`, `.list` and `.set`, `fn` can return `nil` to cancel the `update`. This doesn't undo edits that `fn` already made to the table.
 - If you edit an item that is a table, `put` with that same table doesn't run the handlers. Edit the item in an `update` instead.
-- If a handler sets the accord again, every handler ends on the newest value. Handlers that hadn't run for the older value yet skip it.
+- If a handler sets the accord again, every handler ends on the newest value. Handlers that haven't run for the older value skip it.
 
 ### Skip a change on `.value`
 
@@ -96,7 +96,7 @@ end
 
 ### React hook
 
-React skips a re-render if the new state is the same table, and an accord holds the same table after an edit. This hook counts the changes to re-render, and reads the value from the accord.
+React skips a re-render if the new state is the same table, and an accord holds the same table after an edit. So this hook re-renders with a counter and reads the value from the accord.
 
 ```lua
 return function<T>(accord: Accord.Accord<T>): T

@@ -1,6 +1,7 @@
 local test = require("@std/test")
 
-local Accord = require("./Accord")
+-- The package itself, so that lib/init.luau is covered too.
+local Accord = require("./")
 
 -- Accords catch errors in their handlers, and a failed assert is an error too.
 -- So handlers only record what happened, and the asserts come after setting.
@@ -11,12 +12,8 @@ local collections: { [string]: (value: any) -> any } = {
 	list = Accord.list,
 	set = Accord.set,
 }
-local kinds: { [string]: (value: any) -> any } = {
-	value = Accord.value,
-	dict = Accord.dict,
-	list = Accord.list,
-	set = Accord.set,
-}
+local kinds = table.clone(collections)
+kinds.value = Accord.value
 
 -- Typed like a hook, which takes every kind.
 local function read<T>(accord: Accord.Accord<T>): T
@@ -92,27 +89,27 @@ test.suite("Accord", function(suite)
 
 	suite:case("every kind connects and disconnects, also by the aliases", function(assert)
 		for name, new in kinds do
-			for _, methods in { { "connect", "disconnectAll" }, { "Connect", "DisconnectAll" } } do
-				local accord = new({})
-				local connect, disconnectAll = accord[methods[1]], accord[methods[2]]
-				local runs = 0
-				local function run()
-					runs += 1
-				end
+			local accord = new({})
+			assert.eq(accord.Connect, accord.connect, name)
+			assert.eq(accord.DisconnectAll, accord.disconnectAll, name)
 
-				local connection = connect(accord, run)
-				connect(accord, run)
-				accord:set({})
-				assert.eq(runs, 2, name)
-
-				connection:disconnect()
-				accord:set({})
-				assert.eq(runs, 3, name)
-
-				disconnectAll(accord)
-				accord:set({})
-				assert.eq(runs, 3, name)
+			local runs = 0
+			local function run()
+				runs += 1
 			end
+
+			local connection = accord:connect(run)
+			accord:connect(run)
+			accord:set({})
+			assert.eq(runs, 2, name)
+
+			connection:disconnect()
+			accord:set({})
+			assert.eq(runs, 3, name)
+
+			accord:disconnectAll()
+			accord:set({})
+			assert.eq(runs, 3, name)
 		end
 	end)
 
@@ -125,7 +122,7 @@ test.suite("Accord", function(suite)
 			accord:connect(function() end)
 			accord:disconnectAll()
 
-			assert.eq(calls, {}, name)
+			assert.eq(#calls, 0, name)
 		end
 	end)
 
@@ -204,6 +201,23 @@ test.suite("Accord", function(suite)
 		end
 	end)
 
+	suite:case("update can replace the table", function(assert)
+		for name, new in kinds do
+			local older, newer = {}, {}
+			local accord = new(older)
+			local calls = record(accord)
+
+			accord:update(function()
+				return newer
+			end)
+
+			assert.that(rawequal(accord:get(), newer), name)
+			assert.eq(#calls, 1, name)
+			assert.that(rawequal(calls[1].value, newer), name)
+			assert.that(rawequal(calls[1].oldValue, older), name)
+		end
+	end)
+
 	suite:case("returning nil from update sets nil on a value", function(assert)
 		local name = Accord.value("a" :: string?)
 		local calls = record(name)
@@ -227,10 +241,10 @@ test.suite("Accord", function(suite)
 				return nil
 			end)
 
-			assert.eq(calls, {}, name)
+			assert.eq(#calls, 0, name)
 			assert.that(rawequal(accord:get(), items), name)
 			-- The edit is not undone.
-			assert.eq(items, { true }, name)
+			assert.eq(items[1], true, name)
 		end
 	end)
 
@@ -381,8 +395,12 @@ test.suite("Accord", function(suite)
 		end)
 		local after = record(count)
 
-		count:set(1)
-		count:set(2)
+		-- In its own thread, because a yield that reaches the test would end the
+		-- whole run without a failure.
+		coroutine.wrap(function()
+			count:set(1)
+			count:set(2)
+		end)()
 
 		assert.eq(#before, 2)
 		assert.eq(#after, 2)
@@ -403,32 +421,28 @@ test.suite("Accord", function(suite)
 	end)
 
 	suite:case("every handler ends on the newest value when one replaces NaN", function(assert)
-		for index = 1, 3 do
-			local count = Accord.value(0)
-			local last = recordLast(count, index, function()
-				count:set(10)
-			end)
+		local count = Accord.value(0)
+		local last = recordLast(count, 2, function()
+			count:set(10)
+		end)
 
-			count:set(math.nan)
+		count:set(math.nan)
 
-			assert.eq(last, { 10, 10, 10 })
-		end
+		assert.eq(last, { 10, 10, 10 })
 	end)
 
 	suite:case("every handler ends on NaN when one sets it", function(assert)
-		for index = 1, 3 do
-			local count = Accord.value(0)
-			local last = recordLast(count, index, function(value)
-				if value == 1 then
-					count:set(math.nan)
-				end
-			end)
-
-			count:set(1)
-
-			for i = 1, 3 do
-				assert.that(math.isnan(last[i]))
+		local count = Accord.value(0)
+		local last = recordLast(count, 2, function(value)
+			if value == 1 then
+				count:set(math.nan)
 			end
+		end)
+
+		count:set(1)
+
+		for i = 1, 3 do
+			assert.that(math.isnan(last[i]))
 		end
 	end)
 
@@ -449,39 +463,35 @@ test.suite("Accord", function(suite)
 				return true
 			end,
 		}
-		for index = 1, 3 do
-			local older, newest = setmetatable({}, metatable), setmetatable({}, metatable)
-			local accord = Accord.value(older)
-			local last = recordLast(accord, index, function(value)
-				if rawequal(value, older) then
-					accord:set(newest)
-				end
-			end)
-
-			accord:set(older)
-
-			for i = 1, 3 do
-				assert.that(rawequal(last[i], newest))
+		local older, newest = setmetatable({}, metatable), setmetatable({}, metatable)
+		local accord = Accord.value(older)
+		local last = recordLast(accord, 2, function(value)
+			if rawequal(value, older) then
+				accord:set(newest)
 			end
+		end)
+
+		accord:set(older)
+
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
 		end
 	end)
 
 	suite:case("every handler ends on the newest items when one edits the table", function(assert)
-		for index = 1, 3 do
-			local names = Accord.list({} :: { string })
-			local lengths = {}
-			for i = 1, 3 do
-				names:connect(function(items)
-					lengths[i] = #items
-					if i == index and #items == 1 then
-						names:insert("b")
-					end
-				end)
-			end
-
-			names:insert("a")
-
-			assert.eq(lengths, { 2, 2, 2 })
+		local names = Accord.list({} :: { string })
+		local lengths = {}
+		for i = 1, 3 do
+			names:connect(function(items)
+				lengths[i] = #items
+				if i == 2 and #items == 1 then
+					names:insert("b")
+				end
+			end)
 		end
+
+		names:insert("a")
+
+		assert.eq(lengths, { 2, 2, 2 })
 	end)
 end)

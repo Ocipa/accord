@@ -101,7 +101,7 @@ export type ConnectionNode = {
 -- An empty list is `false` at runtime, not nil. Reading a nil field also looks
 -- through the metatable, which costs about 6 ns on every write to an accord. The
 -- type says nil because the old type solver can't narrow `false`.
-export type Connectable = {
+type Connectable = {
 	_connectionsHead: ConnectionNode?,
 }
 
@@ -140,17 +140,17 @@ local connectionMetatable = {
 }
 
 local function connect(self: Connectable, fn: (...any) -> ()): Connection
-	local connection = setmetatable({
+	local connection: ConnectionNode = {
 		connected = true,
 
 		_signal = self,
 		_fn = fn,
 		_next = self._connectionsHead,
-	}, connectionMetatable) :: any
+	}
 
 	self._connectionsHead = connection
 
-	return connection
+	return setmetatable(connection, connectionMetatable) :: any
 end
 
 local function once(self: Connectable, fn: (...any) -> ()): Connection
