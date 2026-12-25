@@ -1,6 +1,6 @@
-local Accord = require(script.Accord)
-local Signal = require(script.Signal)
-local Symbol = require(script.Symbol)
+local Accord = require("@self/Accord")
+local Signal = require("@self/Signal")
+local Symbol = require("@self/Symbol")
 
 export type Accord<T> = Accord.Accord<T>
 

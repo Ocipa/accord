@@ -43,6 +43,23 @@ local function runEventHandlerInFreeThread(...)
 	end
 end
 
+-- Resumes the thread, reporting any error without throwing it at the caller so
+-- that the signal still runs the rest of its handlers. Only Roblox's task
+-- library can do that, so in plain Luau the error is printed instead.
+local function resumeThread(thread: thread, ...)
+	local success, err = coroutine.resume(thread, ...)
+
+	if not success then
+		local trace = debug.traceback(thread, tostring(err))
+
+		if task then
+			task.spawn(error, trace, 0)
+		else
+			print(trace)
+		end
+	end
+end
+
 type SignalAttributes<T...> = {
 	_connectionsHead: Connection<T...>?,
 }
@@ -173,7 +190,7 @@ function signalModule:fire(...)
 				freeRunnerThread = coroutine.create(runEventHandlerInFreeThread)
 			end
 
-			task.spawn(freeRunnerThread :: thread, item._fn, ...)
+			resumeThread(freeRunnerThread :: thread, item._fn, ...)
 		end
 
 		item = item._next

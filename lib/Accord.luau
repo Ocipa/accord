@@ -1,6 +1,6 @@
-local Signal = require(script.Parent.Signal)
-local Symbol = require(script.Parent.Symbol)
-local Util = require(script.Parent.Util)
+local Signal = require("./Signal")
+local Symbol = require("./Symbol")
+local Util = require("./Util")
 
 type AccordAttributes<T> = {
 	value: T,
