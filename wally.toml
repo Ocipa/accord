@@ -9,7 +9,7 @@ realm = "shared"
 
 exclude = [
     "*.spec.lua", "*.spec.luau", "README.md", "assets",
-    ".luaurc", ".gitignore", "aftman.toml", "selene.toml",
+    ".luaurc", ".gitignore", "rokit.toml", "selene.toml",
     "test.project.json", "sourcemap.json"
 ]
 
