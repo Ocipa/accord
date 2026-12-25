@@ -84,6 +84,11 @@ type ConnectionAttributes<T...> = {
 
 type ConnectionImpl<T...> = {
 	disconnect: (self: Connection<T...>) -> (),
+
+	-- alias
+	Disconnect: (self: Connection<T...>) -> (),
+	destroy: (self: Connection<T...>) -> (),
+	Destroy: (self: Connection<T...>) -> (),
 }
 
 export type Connection<T...> = typeof(setmetatable(
@@ -117,8 +122,9 @@ function connectionModule:disconnect()
 end
 
 -- alias
-(connectionModule :: any).destroy = connectionModule.disconnect;
-(connectionModule :: any).Destroy = connectionModule.disconnect
+connectionModule.Disconnect = connectionModule.disconnect
+connectionModule.destroy = connectionModule.disconnect
+connectionModule.Destroy = connectionModule.disconnect
 
 local signalModule: SignalImpl<unknown> = {} :: SignalImpl<unknown>
 

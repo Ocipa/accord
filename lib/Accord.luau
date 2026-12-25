@@ -18,6 +18,11 @@ type AccordImpl<T> = {
 	once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
 	observe: <S>(self: Accord<T>, selector: (value: T) -> S, onChange: (value: S) -> ()) -> Signal.Connection<(T, T)>,
 	disconnectAll: (self: Accord<T>) -> (),
+
+	-- alias
+	Connect: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
+	Once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
+	DisconnectAll: (self: Accord<T>) -> (),
 }
 
 export type Accord<T> = typeof(setmetatable({} :: AccordAttributes<T>, {} :: { __index: AccordImpl<T> }))
@@ -74,6 +79,11 @@ end
 function module:disconnectAll()
 	self._signal:disconnectAll()
 end
+
+-- alias
+module.Connect = module.connect
+module.Once = module.once
+module.DisconnectAll = module.disconnectAll
 
 local constructors = {
 	new = function<T>(value: any, guard: ((value: unknown) -> T) | any): Accord<T>
