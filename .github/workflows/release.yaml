@@ -75,12 +75,13 @@ jobs:
           rokit install --no-trust-check
 
       - name: Check formatting
-        run: lune run format --check
+        run: stylua --check lib
 
       - name: Lint
-        run: |
-          lune run luau-defs
-          lune run lint
+        run: lute check lib
+
+      - name: Test
+        run: lute test lib
 
       - name: Build model
         run: rojo build default.project.json --output accord.rbxm

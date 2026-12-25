@@ -39,11 +39,12 @@ Tools are managed with [Rokit](https://github.com/rojo-rbx/rokit).
 ```bash
 # setup
 rokit install
-lune run luau-defs        # downloads the Roblox types
+lute setup           # adds Lute's types for the editor
 
-lune run lint             # checks lints and types
-lune run format           # formats the code
-lune run format --check   # only checks the formatting
+lute check lib       # checks lints and types
+lute test lib        # runs the tests
+stylua lib           # formats the code
+stylua --check lib   # only checks the formatting
 ```
 
 ## License

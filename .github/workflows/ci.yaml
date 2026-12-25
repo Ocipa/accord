@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   check:
-    name: Format and lint
+    name: Format, lint and test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,9 +40,10 @@ jobs:
           rokit install --no-trust-check
 
       - name: Check formatting
-        run: lune run format --check
+        run: stylua --check lib
 
       - name: Lint
-        run: |
-          lune run luau-defs
-          lune run lint
+        run: lute check lib
+
+      - name: Test
+        run: lute test lib

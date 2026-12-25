@@ -1,7 +1,8 @@
 {
     "languageMode": "strict",
     "lintErrors": true,
+    "globals": ["task"],
     "aliases": {
-        "lune": "~/.lune/.typedefs/0.11.2/"
+        "std": "~/.lute/typedefs/1.0.0/std"
     }
 }
