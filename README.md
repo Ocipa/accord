@@ -5,6 +5,7 @@
 <br>
 
 ## Example
+
 ```lua
 -- basic example
 local num = Accord.new(0, Guard.Number)
@@ -29,6 +30,20 @@ return function<T>(value: Accord.Accord<T>): T
 
 	return state
 end
+```
+
+## Development
+
+Tools are managed with [Rokit](https://github.com/rojo-rbx/rokit).
+
+```bash
+# setup
+rokit install
+lune run luau-defs        # downloads the Roblox types
+
+lune run lint             # checks lints and types
+lune run format           # formats the code
+lune run format --check   # only checks the formatting
 ```
 
 ## License

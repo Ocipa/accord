@@ -14,9 +14,9 @@ type AccordImpl<T> = {
 	get: (self: Accord<T>) -> T,
 	forceUpdate: (self: Accord<T>) -> (),
 
-	connect: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<T>,
-	once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<T>,
-	observe: <S>(self: Accord<T>, selector: (value: T) -> S, onChange: (value: S) -> ()) -> (),
+	connect: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
+	once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
+	observe: <S>(self: Accord<T>, selector: (value: T) -> S, onChange: (value: S) -> ()) -> Signal.Connection<(T, T)>,
 	disconnectAll: (self: Accord<T>) -> (),
 }
 

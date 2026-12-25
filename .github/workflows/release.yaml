@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - wally.toml
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check for a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without a tag output the release job is skipped.
+      - name: Compare wally.toml with the existing tags
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' wally.toml)"
+          if [ -z "$version" ]; then
+            echo "No version found in wally.toml"
+            exit 1
+          fi
+
+          existing="$(git ls-remote --tags origin "refs/tags/v$version")"
+          if [ -n "$existing" ]; then
+            echo "v$version is already tagged, nothing to release"
+          else
+            echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Release ${{ needs.version.outputs.tag }}
+    needs: version
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release # waits for approval and holds WALLY_TOKEN
+    permissions:
+      contents: write # needed to create the tag and release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rokit
+        env:
+          ROKIT_VERSION: 1.2.0
+          ROKIT_SHA256: 951a7f3ec3d2a5e021fd1867d32f69f010ee4c2927f644b759578afc59c65fc0
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o rokit.zip "https://github.com/rojo-rbx/rokit/releases/download/v$ROKIT_VERSION/rokit-$ROKIT_VERSION-linux-x86_64.zip"
+          echo "$ROKIT_SHA256  rokit.zip" | sha256sum --check
+          unzip -q rokit.zip
+          ./rokit self-install
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+
+      - name: Install tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          rokit authenticate github --token "$GITHUB_TOKEN" --skip-verify
+          rokit install --no-trust-check
+
+      - name: Check formatting
+        run: lune run format --check
+
+      - name: Lint
+        run: |
+          lune run luau-defs
+          lune run lint
+
+      - name: Build model
+        run: rojo build default.project.json --output accord.rbxm
+
+      # A published version can never be removed, so this runs after every check.
+      - name: Publish to Wally
+        env:
+          WALLY_TOKEN: ${{ secrets.WALLY_TOKEN }}
+        run: |
+          if [ -z "$WALLY_TOKEN" ]; then
+            echo "WALLY_TOKEN is missing from the release environment"
+            exit 1
+          fi
+          wally login --token "$WALLY_TOKEN"
+
+          # wally exits 0 even when the registry rejects the package, so check its output.
+          # A version that is already there is fine, it means an earlier run got this far.
+          wally publish 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          grep -q -E "published successfully|already exists in index" "$RUNNER_TEMP/publish.log"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release create "$TAG" accord.rbxm --target "$GITHUB_SHA" --generate-notes

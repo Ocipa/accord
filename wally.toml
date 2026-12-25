@@ -7,10 +7,9 @@ description = "https://github.com/Ocipa/accord"
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
 
-exclude = [
-    "*.spec.lua", "*.spec.luau", "README.md", "assets",
-    ".luaurc", ".gitignore", "rokit.toml", "selene.toml",
-    "test.project.json", "sourcemap.json"
-]
+# include always beats exclude, so listing lib's files in include would ship specs too.
+# The [!...] patterns match everything outside lib/.
+include = ["lib", "LICENSE", "default.project.json", "wally.toml"]
+exclude = ["*.spec.luau", "[!l]*", "l[!i]*", "li[!b]*", "lib[!/]*"]
 
 [dependencies]

@@ -74,7 +74,7 @@ export type Connection<T...> = typeof(setmetatable(
 	{} :: { __index: ConnectionImpl<T...> }
 ))
 
-local connectionModule: ConnectionImpl<> = {} :: ConnectionImpl<>
+local connectionModule: ConnectionImpl<unknown> = {} :: ConnectionImpl<unknown>
 
 function connectionModule:disconnect()
 	if not self.connected then
@@ -90,7 +90,7 @@ function connectionModule:disconnect()
 		self._signal._connectionsHead = self._next
 	else
 		local prev = self._signal._connectionsHead
-		while prev and prev._next ~= self do
+		while prev and prev._next ~= (self :: any) do
 			prev = prev._next
 		end
 		if prev then
@@ -120,7 +120,7 @@ function signalModule:connect(fn)
 end
 
 function signalModule:once(fn)
-	local connection
+	local connection: Connection<unknown>
 	local done = false
 
 	connection = self:connect(function(...)

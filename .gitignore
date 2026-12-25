@@ -8,3 +8,7 @@
 
 /Packages
 /DevPackages
+
+# Generated for luau-lsp
+/.luau
+/sourcemap.json
