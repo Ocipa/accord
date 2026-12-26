@@ -1,6 +1,7 @@
 local luau = require("@std/luau")
 local test = require("@std/test")
 
+local Accord = require("./")
 local Signal = require("./Signal")
 
 -- Signals catch errors in their handlers, and a failed assert is an error too.
@@ -370,5 +371,95 @@ test.suite("Signal", function(suite)
 		assert.eq(#thrown, 1)
 		assert.strContains(thrown[1], "oh no")
 		assert.strContains(thrown[1], "Signal.spec.luau", 2)
+	end)
+end)
+
+local function recordLastOfThree<T>(accord: Accord.Accord<T>, reactingIndex: number, react: (value: T) -> ())
+	local last: { T } = {}
+	for i = 1, 3 do
+		accord:connect(function(value)
+			last[i] = value
+			if i == reactingIndex then
+				react(value)
+			end
+		end)
+	end
+
+	return last
+end
+
+test.suite("Signal on accords", function(suite)
+	suite:case("every handler ends on the newest value when one sets the accord", function(assert)
+		for index = 1, 3 do
+			local count = Accord.value(0)
+			local last = recordLastOfThree(count, index, function()
+				count:set(10)
+			end)
+
+			count:set(1)
+
+			assert.eq(last, { 10, 10, 10 })
+		end
+	end)
+
+	suite:case("every handler ends on the newest value when one replaces NaN", function(assert)
+		local count = Accord.value(0)
+		local last = recordLastOfThree(count, 2, function()
+			count:set(10)
+		end)
+
+		count:set(math.nan)
+
+		assert.eq(last, { 10, 10, 10 })
+	end)
+
+	suite:case("every handler ends on NaN when one sets it", function(assert)
+		local count = Accord.value(0)
+		local last = recordLastOfThree(count, 2, function(value)
+			if value == 1 then
+				count:set(math.nan)
+			end
+		end)
+
+		count:set(1)
+
+		for i = 1, 3 do
+			assert.that(math.isnan(last[i]))
+		end
+	end)
+
+	suite:case("NaN reaches every handler", function(assert)
+		local count = Accord.value(0)
+		local runs = 0
+		for _ = 1, 2 do
+			count:connect(function()
+				runs += 1
+			end)
+		end
+
+		count:set(math.nan)
+
+		assert.eq(runs, 2)
+	end)
+
+	suite:case("every handler ends on the newest table when __eq calls it equal", function(assert)
+		local equalToAll = {
+			__eq = function()
+				return true
+			end,
+		}
+		local older, newest = setmetatable({}, equalToAll), setmetatable({}, equalToAll)
+		local accord = Accord.value(older)
+		local last = recordLastOfThree(accord, 2, function(value)
+			if rawequal(value, older) then
+				accord:set(newest)
+			end
+		end)
+
+		accord:set(older)
+
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
+		end
 	end)
 end)

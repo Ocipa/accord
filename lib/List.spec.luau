@@ -1,11 +1,27 @@
 local test = require("@std/test")
 
 local Accord = require("./")
-local helpers = require("./helpers.spec")
 
-local record = helpers.record
+local function record<T>(accord: Accord.Accord<T>)
+	local calls: { { value: T, oldValue: T } } = {}
+	accord:connect(function(value, oldValue)
+		table.insert(calls, { value = value, oldValue = oldValue })
+	end)
+
+	return calls
+end
 
 test.suite("List", function(suite)
+	suite:case("holds the table it is given instead of a copy", function(assert)
+		local first, second = {}, {}
+		local names = Accord.list(first)
+		assert.that(rawequal(names:get(), first))
+
+		names:set(second)
+
+		assert.that(rawequal(names:get(), second))
+	end)
+
 	suite:case("list insert appends and always fires", function(assert)
 		local names: Accord.List<string> = Accord.list({ "a" })
 		local calls = record(names)
@@ -35,6 +51,39 @@ test.suite("List", function(suite)
 		assert.eq(#calls, 1)
 	end)
 
+	suite:case("list insert and remove keep the table and pass it as both values", function(assert)
+		local items: { string } = {}
+		local names = Accord.list(items)
+		local calls = record(names)
+
+		names:insert("a")
+		names:remove(1)
+
+		assert.that(rawequal(names:get(), items))
+		assert.eq(#calls, 2)
+		for _, call in calls do
+			assert.that(rawequal(call.value, items))
+			assert.that(rawequal(call.oldValue, items))
+		end
+	end)
+
+	suite:case("list remove does not fire for a table that a metamethod replaced", function(assert)
+		local newest = {}
+		local names: any
+		names = Accord.list(setmetatable({}, {
+			__index = function()
+				names:set(newest)
+				return "a"
+			end,
+		}))
+		local calls = record(names)
+
+		names:remove(1)
+
+		assert.eq(#calls, 1)
+		assert.that(rawequal(calls[1].value, newest))
+	end)
+
 	suite:case("every handler ends on the newest items when one edits the table", function(assert)
 		local names = Accord.list({} :: { string })
 		local lengths = {}
@@ -50,5 +99,30 @@ test.suite("List", function(suite)
 		names:insert("a")
 
 		assert.eq(lengths, { 2, 2, 2 })
+	end)
+
+	suite:case("returning nil from update cancels", function(assert)
+		local names = Accord.list({ "a" })
+		local calls = record(names)
+
+		names:update(function()
+			return nil
+		end)
+
+		assert.eq(names:get(), { "a" })
+		assert.eq(#calls, 0)
+	end)
+
+	suite:case("connects and disconnects, also by the aliases", function(assert)
+		local names = Accord.list({} :: { string })
+		assert.eq(names.Connect, names.connect)
+		assert.eq(names.DisconnectAll, names.disconnectAll)
+
+		local calls = record(names)
+		names:insert("a")
+		names:disconnectAll()
+		names:insert("b")
+
+		assert.eq(#calls, 1)
 	end)
 end)

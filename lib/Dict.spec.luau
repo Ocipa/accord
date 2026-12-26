@@ -1,12 +1,27 @@
 local test = require("@std/test")
 
 local Accord = require("./")
-local helpers = require("./helpers.spec")
 
-local equalToAll = helpers.equalToAll
-local record = helpers.record
+local function record<T>(accord: Accord.Accord<T>)
+	local calls: { { value: T, oldValue: T } } = {}
+	accord:connect(function(value, oldValue)
+		table.insert(calls, { value = value, oldValue = oldValue })
+	end)
+
+	return calls
+end
 
 test.suite("Dict", function(suite)
+	suite:case("holds the table it is given instead of a copy", function(assert)
+		local first, second = {}, {}
+		local scores = Accord.dict(first)
+		assert.that(rawequal(scores:get(), first))
+
+		scores:set(second)
+
+		assert.that(rawequal(scores:get(), second))
+	end)
+
 	suite:case("dict put fires when the item at the key changed", function(assert)
 		local scores: Accord.Dict<string, number> = Accord.dict({} :: { [string]: number })
 		local calls = record(scores)
@@ -21,30 +36,6 @@ test.suite("Dict", function(suite)
 		assert.eq(scores:get(), { red = 2 })
 	end)
 
-	suite:case("dict put does not fire for the same table, even after an edit", function(assert)
-		local sword = { count = 1 }
-		local items = Accord.dict({ sword = sword } :: { [string]: { count: number } })
-		local calls = record(items)
-
-		sword.count = 2
-		items:put("sword", sword)
-		assert.eq(#calls, 0)
-
-		items:put("sword", { count = 2 })
-		assert.eq(#calls, 1)
-	end)
-
-	suite:case("dict put fires for a new table that __eq calls equal", function(assert)
-		local older, newer = setmetatable({}, equalToAll), setmetatable({}, equalToAll)
-		local items = Accord.dict({ sword = older })
-		local calls = record(items)
-
-		items:put("sword", newer)
-
-		assert.that(rawequal(items:get().sword, newer))
-		assert.eq(#calls, 1)
-	end)
-
 	suite:case("dict remove fires when the key existed", function(assert)
 		local flags = Accord.dict({ on = true, off = false } :: { [string]: boolean })
 		local calls = record(flags)
@@ -55,5 +46,30 @@ test.suite("Dict", function(suite)
 		assert.eq(#calls, 1)
 
 		assert.eq(flags:get(), { on = true })
+	end)
+
+	suite:case("returning nil from update cancels", function(assert)
+		local scores = Accord.dict({ red = 1 } :: { [string]: number })
+		local calls = record(scores)
+
+		scores:update(function()
+			return nil
+		end)
+
+		assert.eq(scores:get(), { red = 1 })
+		assert.eq(#calls, 0)
+	end)
+
+	suite:case("connects and disconnects, also by the aliases", function(assert)
+		local scores = Accord.dict({} :: { [string]: number })
+		assert.eq(scores.Connect, scores.connect)
+		assert.eq(scores.DisconnectAll, scores.disconnectAll)
+
+		local calls = record(scores)
+		scores:put("red", 1)
+		scores:disconnectAll()
+		scores:put("red", 2)
+
+		assert.eq(#calls, 1)
 	end)
 end)
