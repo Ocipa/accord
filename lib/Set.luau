@@ -1,5 +1,4 @@
 local Signal = require("./Signal")
-local fire = Signal.fire -- check for handlers first, to save the call on every write without any
 
 export type Set<T> = {
 	get: (self: any) -> { [T]: true },
@@ -35,7 +34,7 @@ local function set(self: Internals, value: any)
 	self._value = value
 
 	if self._connectionsHead then
-		fire(self, value, oldValue)
+		Signal.fire(self, value, oldValue)
 	end
 end
 
@@ -60,7 +59,7 @@ local function put(self: Internals, item: any, present: true?)
 		local replacedByMetamethod = not rawequal(self._value, items)
 
 		if not replacedByMetamethod then
-			fire(self, items, items)
+			Signal.fire(self, items, items)
 		end
 	end
 end

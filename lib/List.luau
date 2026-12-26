@@ -1,5 +1,4 @@
 local Signal = require("./Signal")
-local fire = Signal.fire -- check for handlers first, to save the call on every write without any
 
 export type List<T> = {
 	get: (self: any) -> { T },
@@ -35,7 +34,7 @@ local function set(self: Internals, value: any)
 	self._value = value
 
 	if self._connectionsHead then
-		fire(self, value, oldValue)
+		Signal.fire(self, value, oldValue)
 	end
 end
 
@@ -47,34 +46,38 @@ local function update(self: Internals, fn: (value: any) -> any)
 	end
 end
 
+local function insert(self: Internals, item: any)
+	local items = self._value
+
+	table.insert(items, item)
+
+	if self._connectionsHead then
+		Signal.fire(self, items, items)
+	end
+end
+
+local function remove(self: Internals, index: number)
+	local items = self._value
+
+	if items[index] ~= nil then
+		table.remove(items, index)
+
+		if self._connectionsHead then
+			local replacedByMetamethod = not rawequal(self._value, items)
+
+			if not replacedByMetamethod then
+				Signal.fire(self, items, items)
+			end
+		end
+	end
+end
+
 local methods: List<any> = {
 	get = get,
 	set = set,
 	update = update,
-	insert = function(self: Internals, item)
-		local items = self._value
-
-		table.insert(items, item)
-
-		if self._connectionsHead then
-			fire(self, items, items)
-		end
-	end,
-	remove = function(self: Internals, index)
-		local items = self._value
-
-		if items[index] ~= nil then
-			table.remove(items, index)
-
-			if self._connectionsHead then
-				local replacedByMetamethod = not rawequal(self._value, items)
-
-				if not replacedByMetamethod then
-					fire(self, items, items)
-				end
-			end
-		end
-	end,
+	insert = insert,
+	remove = remove,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
 	Connect = Signal.connect,
