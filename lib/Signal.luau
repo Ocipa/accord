@@ -43,62 +43,55 @@ local function runEventHandlerInFreeThread(...)
 	end
 end
 
--- Resumes the thread, reporting any error without throwing it at the caller so
+-- Reports an error from a resumed thread without throwing it at the caller so
 -- that the signal still runs the rest of its handlers. Only Roblox's task
 -- library can do that, so in plain Luau the error is printed instead.
-local function resumeThread(thread: thread, ...)
-	local success, err = coroutine.resume(thread, ...)
+local function reportError(thread: thread, err: unknown)
+	local trace = debug.traceback(thread, tostring(err))
 
-	if not success then
-		local trace = debug.traceback(thread, tostring(err))
-
-		if task then
-			task.spawn(error, trace, 0)
-		else
-			print(trace)
-		end
+	if task then
+		task.spawn(error, trace, 0)
+	else
+		print(trace)
 	end
 end
 
-type SignalAttributes<T...> = {
-	_connectionsHead: Connection<T...>?,
-}
-
-type SignalImpl<T...> = {
-	connect: (self: Signal<T...>, fn: (T...) -> ()) -> Connection<T...>,
-	once: (self: Signal<T...>, fn: (T...) -> ()) -> Connection<T...>,
-	getConnections: (self: Signal<T...>) -> { Connection<T...> },
-	disconnectAll: (self: Signal<T...>) -> (),
-	fire: (self: Signal<T...>, T...) -> (),
-}
-
-export type Signal<T...> = typeof(setmetatable({} :: SignalAttributes<T...>, {} :: { __index: SignalImpl<T...> }))
-
-type ConnectionAttributes<T...> = {
-	connected: boolean,
-
-	_signal: Signal<T...>,
-	_fn: (T...) -> (),
-	_next: Connection<T...>?,
-}
-
-type ConnectionImpl<T...> = {
-	disconnect: (self: Connection<T...>) -> (),
+export type Signal<T...> = {
+	connect: (self: any, fn: (T...) -> ()) -> Connection,
+	once: (self: any, fn: (T...) -> ()) -> Connection,
+	getConnections: (self: any) -> { Connection },
+	disconnectAll: (self: any) -> (),
+	fire: (self: any, T...) -> (),
 
 	-- alias
-	Disconnect: (self: Connection<T...>) -> (),
-	destroy: (self: Connection<T...>) -> (),
-	Destroy: (self: Connection<T...>) -> (),
+	destroy: (self: any) -> (),
+	Destroy: (self: any) -> (),
 }
 
-export type Connection<T...> = typeof(setmetatable(
-	{} :: ConnectionAttributes<T...>,
-	{} :: { __index: ConnectionImpl<T...> }
-))
+-- A list ends in `false`, but the types say nil, because the old type solver
+-- can't narrow `false`.
+export type ConnectionNode = {
+	connected: boolean,
 
-local connectionModule: ConnectionImpl<unknown> = {} :: ConnectionImpl<unknown>
+	_host: { _connectionsHead: ConnectionNode? },
+	_fn: (...any) -> (),
+	_next: ConnectionNode?,
+}
 
-function connectionModule:disconnect()
+export type Connection = {
+	connected: boolean,
+	disconnect: (self: any) -> (),
+
+	-- alias
+	Disconnect: (self: any) -> (),
+	destroy: (self: any) -> (),
+	Destroy: (self: any) -> (),
+}
+
+local connectionModule = {} :: Connection
+local connectionMetatable = { __index = connectionModule }
+
+function connectionModule.disconnect(self: ConnectionNode)
 	if not self.connected then
 		return
 	end
@@ -108,10 +101,10 @@ function connectionModule:disconnect()
 	-- currently sitting on this node will be able to iterate forwards off of
 	-- it, but any subsequent fire calls will not hit it, and it will be GCed
 	-- when no more fire calls are sitting on it.
-	if self._signal._connectionsHead == self then
-		self._signal._connectionsHead = self._next
+	if self._host._connectionsHead == self then
+		self._host._connectionsHead = self._next
 	else
-		local prev = self._signal._connectionsHead
+		local prev = self._host._connectionsHead
 		while prev and prev._next ~= (self :: any) do
 			prev = prev._next
 		end
@@ -126,16 +119,17 @@ connectionModule.Disconnect = connectionModule.disconnect
 connectionModule.destroy = connectionModule.disconnect
 connectionModule.Destroy = connectionModule.disconnect
 
-local signalModule: SignalImpl<unknown> = {} :: SignalImpl<unknown>
+local signalModule = {} :: Signal<...any>
+local signalMetatable = { __index = signalModule }
 
 function signalModule:connect(fn)
 	local connection = setmetatable({
 		connected = true,
 
-		_signal = self,
+		_host = self,
 		_fn = fn,
 		_next = self._connectionsHead,
-	}, { __index = connectionModule })
+	}, connectionMetatable) :: any
 
 	self._connectionsHead = connection
 
@@ -143,7 +137,7 @@ function signalModule:connect(fn)
 end
 
 function signalModule:once(fn)
-	local connection: Connection<unknown>
+	local connection: Connection
 	local done = false
 
 	connection = self:connect(function(...)
@@ -160,9 +154,9 @@ function signalModule:once(fn)
 end
 
 function signalModule:getConnections()
-	local items = {}
+	local items: { any } = {}
 
-	local item = self._connectionsHead
+	local item: ConnectionNode? = self._connectionsHead
 
 	while item do
 		table.insert(items, item)
@@ -173,30 +167,38 @@ function signalModule:getConnections()
 end
 
 function signalModule:disconnectAll()
-	local item = self._connectionsHead
+	local item: ConnectionNode? = self._connectionsHead
 
 	while item do
 		item.connected = false
 		item = item._next
 	end
 
-	self._connectionsHead = nil
+	self._connectionsHead = false -- not nil, which would slow down accords
 end
 
 -- alias
-(signalModule :: any).destroy = signalModule.disconnectAll;
-(signalModule :: any).Destroy = signalModule.disconnectAll
+signalModule.destroy = signalModule.disconnectAll
+signalModule.Destroy = signalModule.disconnectAll
 
 function signalModule:fire(...)
-	local item = self._connectionsHead
+	local firedValue = self._value
+	local item: ConnectionNode? = self._connectionsHead
 
-	while item do
+	-- Only accords have a `_value`. They stop once a handler sets a newer one,
+	-- because every handler already got it. NaN never equals itself.
+	while item and (rawequal(self._value, firedValue) or (self._value ~= self._value and firedValue ~= firedValue)) do
 		if item.connected then
 			if not freeRunnerThread then
 				freeRunnerThread = coroutine.create(runEventHandlerInFreeThread)
 			end
 
-			resumeThread(freeRunnerThread :: thread, item._fn, ...)
+			local thread = freeRunnerThread :: thread
+			local success, err = coroutine.resume(thread, item._fn, ...)
+
+			if not success then
+				reportError(thread, err)
+			end
 		end
 
 		item = item._next
@@ -205,10 +207,12 @@ end
 
 local constructors = {
 	new = function<T...>(): Signal<T...>
-		local self = {}
-
-		return setmetatable(self, { __index = signalModule }) :: any
+		return setmetatable({ _connectionsHead = false }, signalMetatable) :: any
 	end,
+
+	connect = signalModule.connect,
+	disconnectAll = signalModule.disconnectAll,
+	fire = signalModule.fire,
 }
 
 return constructors

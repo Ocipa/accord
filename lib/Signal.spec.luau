@@ -218,7 +218,7 @@ test.suite("Signal", function(suite)
 	suite:case("a handler can disconnect itself while firing", function(assert)
 		local signal = newSignal()
 		local before = record(signal)
-		local connection: Signal.Connection<number>
+		local connection: Signal.Connection
 		connection = signal:connect(function()
 			connection:disconnect()
 		end)
@@ -234,8 +234,8 @@ test.suite("Signal", function(suite)
 		-- The first one to run stops the other, whichever that is.
 		local signal = newSignal()
 		local runs = 0
-		local first: Signal.Connection<number>
-		local second: Signal.Connection<number>
+		local first: Signal.Connection
+		local second: Signal.Connection
 		first = signal:connect(function()
 			runs += 1
 			second:disconnect()
@@ -292,8 +292,16 @@ test.suite("Signal", function(suite)
 		end)
 		local after = record(signal)
 
-		signal:fire(1)
-		signal:fire(2)
+		-- In its own thread, because a yield that reaches the test would end the
+		-- whole run without a failure.
+		coroutine.wrap(function()
+			signal:fire(1)
+			signal:fire(2)
+		end)()
+
+		assert.eq(before, { 1, 2 })
+		assert.eq(after, { 1, 2 })
+
 		coroutine.resume(yielded, "resumed")
 		signal:fire(3)
 

@@ -1,109 +1,34 @@
+local Dict = require("./Dict")
+local List = require("./List")
+local Set = require("./Set")
 local Signal = require("./Signal")
-local Symbol = require("./Symbol")
-local Util = require("./Util")
+local Value = require("./Value")
 
-type AccordAttributes<T> = {
-	value: T,
-	guard: (value: unknown) -> T,
-
-	_signal: Signal.Signal<(T, T)>,
+export type Accord<T> = {
+	get: (self: any) -> T,
+	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection,
 }
 
-type AccordImpl<T> = {
-	set: (self: Accord<T>, value: T | (value: T) -> T) -> (),
-	get: (self: Accord<T>) -> T,
-	forceUpdate: (self: Accord<T>) -> (),
+export type Value<T> = Value.Value<T>
+export type Dict<K, V> = Dict.Dict<K, V>
+export type List<T> = List.List<T>
+export type Set<T> = Set.Set<T>
 
-	connect: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
-	once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
-	observe: <S>(self: Accord<T>, selector: (value: T) -> S, onChange: (value: S) -> ()) -> Signal.Connection<(T, T)>,
-	disconnectAll: (self: Accord<T>) -> (),
+-- Locals, because reading these from the modules inside `is` would slow down every call.
+local valueMeta = Value.metatable
+local dictMeta = Dict.metatable
+local listMeta = List.metatable
+local setMeta = Set.metatable
 
-	-- alias
-	Connect: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
-	Once: (self: Accord<T>, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection<(T, T)>,
-	DisconnectAll: (self: Accord<T>) -> (),
-}
+return {
+	value = Value.new,
+	dict = Dict.new,
+	list = List.new,
+	set = Set.new,
 
-export type Accord<T> = typeof(setmetatable({} :: AccordAttributes<T>, {} :: { __index: AccordImpl<T> }))
+	is = function(value: unknown): boolean
+		local metatable = getmetatable(value :: any)
 
-local module: AccordImpl<unknown> = {} :: AccordImpl<unknown>
-
-function module:set(value)
-	local oldValue = self.value
-
-	local v = if typeof(value) == "function" then (value :: any)(oldValue) else value
-
-	if v == Symbol.abort then
-		return
-	end
-
-	self.value = if self.guard ~= Symbol.any then self.guard(v) else v
-
-	self._signal:fire(self.value, oldValue)
-end
-
-function module:get()
-	return self.value
-end
-
-function module:forceUpdate()
-	self._signal:fire(self.value, self.value)
-end
-
-function module:connect(fn)
-	return self._signal:connect(fn)
-end
-
-function module:once(fn)
-	return self._signal:once(fn)
-end
-
-function module:observe<S>(selector, onChange)
-	local oldCopy = Util.deepCopy(selector(self.value) :: any)
-
-	local connection = self:connect(function(value, _)
-		local selectedValue = selector(value)
-
-		if Util.deepEqual(selectedValue, oldCopy) then
-			return
-		end
-
-		oldCopy = Util.deepCopy(selectedValue)
-		onChange(selectedValue)
-	end)
-
-	return connection
-end
-
-function module:disconnectAll()
-	self._signal:disconnectAll()
-end
-
--- alias
-module.Connect = module.connect
-module.Once = module.once
-module.DisconnectAll = module.disconnectAll
-
-local constructors = {
-	new = function<T>(value: any, guard: ((value: unknown) -> T) | any): Accord<T>
-		local self = {
-			value = if typeof(guard) == "function" then (guard :: any)(value) else value,
-			guard = guard,
-
-			_signal = Signal.new(),
-		}
-
-		return setmetatable(self, { __index = module }) :: any
-	end,
-
-	is = function<T>(value: Accord<T>): boolean
-		if typeof(value) ~= "table" then
-			return false
-		end
-
-		return getmetatable(value) == module
+		return metatable == valueMeta or metatable == dictMeta or metatable == listMeta or metatable == setMeta
 	end,
 }
-
-return constructors
