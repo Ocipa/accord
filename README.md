@@ -103,11 +103,14 @@ return function<T>(accord: Accord.Accord<T>): T
 	local _, setCount = React.useState(0)
 
 	React.useEffect(function()
-		local connection = accord:connect(function()
+		local function rerender()
 			setCount(function(count: number)
 				return count + 1
 			end)
-		end)
+		end
+
+		local connection = accord:connect(rerender)
+		rerender() -- the accord may have changed since the last render
 
 		return function()
 			connection:disconnect()

@@ -2,13 +2,19 @@ local test = require("@std/test")
 
 local Accord = require("./")
 
-local collections: { [string]: (value: any) -> any } = {
+local collections: { [string]: any } = {
 	dict = Accord.dict,
 	list = Accord.list,
 	set = Accord.set,
 }
 local kinds = table.clone(collections)
 kinds.value = Accord.value
+
+local equalToAll = {
+	__eq = function()
+		return true
+	end,
+}
 
 local function read<T>(accord: Accord.Accord<T>): T
 	return accord:get()
@@ -299,6 +305,32 @@ test.suite("Accord", function(suite)
 		assert.eq(#calls, 1)
 	end)
 
+	suite:case("dict put fires for a new table that __eq calls equal", function(assert)
+		local older, newer = setmetatable({}, equalToAll), setmetatable({}, equalToAll)
+		local items = Accord.dict({ sword = older })
+		local calls = record(items)
+
+		items:put("sword", newer)
+
+		assert.that(rawequal(items:get().sword, newer))
+		assert.eq(#calls, 1)
+	end)
+
+	suite:case("set and dict put do not fire for equal userdata", function(assert)
+		-- Two equal CFrames are like this: `==` is true, but rawequal is false.
+		local older, equal = newproxy(true), newproxy(true)
+		getmetatable(older).__eq = equalToAll.__eq
+		getmetatable(equal).__eq = equalToAll.__eq
+		local position = Accord.value(older)
+		local positions = Accord.dict({ spawn = older })
+		local calls = { record(position), record(positions) }
+
+		position:set(equal)
+		positions:put("spawn", equal)
+
+		assert.eq(calls, { {}, {} })
+	end)
+
 	suite:case("dict remove fires when the key existed", function(assert)
 		local flags = Accord.dict({ on = true, off = false } :: { [string]: boolean })
 		local calls = record(flags)
@@ -447,12 +479,7 @@ test.suite("Accord", function(suite)
 	end)
 
 	suite:case("every handler ends on the newest table when __eq calls it equal", function(assert)
-		local metatable = {
-			__eq = function()
-				return true
-			end,
-		}
-		local older, newest = setmetatable({}, metatable), setmetatable({}, metatable)
+		local older, newest = setmetatable({}, equalToAll), setmetatable({}, equalToAll)
 		local accord = Accord.value(older)
 		local last = recordLast(accord, 2, function(value)
 			if rawequal(value, older) then

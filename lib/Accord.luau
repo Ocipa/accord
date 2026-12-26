@@ -94,16 +94,20 @@ end
 
 local function put(self: Internals, key: any, item: any)
 	local items = self._value
+	local oldItem = items[key]
 
-	if items[key] ~= item then
-		items[key] = item
+	-- A new table is a change even if `__eq` calls it equal, but an equal CFrame isn't.
+	if item == oldItem and (type(item) ~= "table" or rawequal(item, oldItem)) then
+		return
+	end
 
-		if self._connectionsHead then
-			local replacedByMetamethod = not rawequal(self._value, items)
+	items[key] = item
 
-			if not replacedByMetamethod then
-				fire(self, items, items)
-			end
+	if self._connectionsHead then
+		local replacedByMetamethod = not rawequal(self._value, items)
+
+		if not replacedByMetamethod then
+			fire(self, items, items)
 		end
 	end
 end

@@ -292,8 +292,16 @@ test.suite("Signal", function(suite)
 		end)
 		local after = record(signal)
 
-		signal:fire(1)
-		signal:fire(2)
+		-- In its own thread, because a yield that reaches the test would end the
+		-- whole run without a failure.
+		coroutine.wrap(function()
+			signal:fire(1)
+			signal:fire(2)
+		end)()
+
+		assert.eq(before, { 1, 2 })
+		assert.eq(after, { 1, 2 })
+
 		coroutine.resume(yielded, "resumed")
 		signal:fire(3)
 
