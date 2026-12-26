@@ -1,22 +1,21 @@
 local Signal = require("./Signal")
-
-type Connection = Signal.Connection
+local fire = Signal.fire
 
 -- For hooks. No kind is built from it.
 export type Accord<T> = {
 	get: (self: any) -> T,
-	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Connection,
+	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection,
 }
 
 export type Value<T> = {
 	get: (self: any) -> T,
 	set: (self: any, value: T) -> (),
 	update: (self: any, fn: (value: T) -> T) -> (),
-	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Connection,
+	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection,
 	disconnectAll: (self: any) -> (),
 
 	-- alias
-	Connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Connection,
+	Connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection,
 	DisconnectAll: (self: any) -> (),
 }
 
@@ -26,11 +25,11 @@ export type Dict<K, V> = {
 	update: (self: any, fn: (value: { [K]: V }) -> { [K]: V }?) -> (),
 	put: (self: any, key: K, item: V) -> (),
 	remove: (self: any, key: K) -> (),
-	connect: (self: any, fn: (value: { [K]: V }, oldValue: { [K]: V }) -> ()) -> Connection,
+	connect: (self: any, fn: (value: { [K]: V }, oldValue: { [K]: V }) -> ()) -> Signal.Connection,
 	disconnectAll: (self: any) -> (),
 
 	-- alias
-	Connect: (self: any, fn: (value: { [K]: V }, oldValue: { [K]: V }) -> ()) -> Connection,
+	Connect: (self: any, fn: (value: { [K]: V }, oldValue: { [K]: V }) -> ()) -> Signal.Connection,
 	DisconnectAll: (self: any) -> (),
 }
 
@@ -40,11 +39,11 @@ export type List<T> = {
 	update: (self: any, fn: (value: { T }) -> { T }?) -> (),
 	insert: (self: any, item: T) -> (),
 	remove: (self: any, index: number) -> (),
-	connect: (self: any, fn: (value: { T }, oldValue: { T }) -> ()) -> Connection,
+	connect: (self: any, fn: (value: { T }, oldValue: { T }) -> ()) -> Signal.Connection,
 	disconnectAll: (self: any) -> (),
 
 	-- alias
-	Connect: (self: any, fn: (value: { T }, oldValue: { T }) -> ()) -> Connection,
+	Connect: (self: any, fn: (value: { T }, oldValue: { T }) -> ()) -> Signal.Connection,
 	DisconnectAll: (self: any) -> (),
 }
 
@@ -54,51 +53,19 @@ export type Set<T> = {
 	update: (self: any, fn: (value: { [T]: true }) -> { [T]: true }?) -> (),
 	insert: (self: any, item: T) -> (),
 	remove: (self: any, item: T) -> (),
-	connect: (self: any, fn: (value: { [T]: true }, oldValue: { [T]: true }) -> ()) -> Connection,
+	connect: (self: any, fn: (value: { [T]: true }, oldValue: { [T]: true }) -> ()) -> Signal.Connection,
 	disconnectAll: (self: any) -> (),
 
 	-- alias
-	Connect: (self: any, fn: (value: { [T]: true }, oldValue: { [T]: true }) -> ()) -> Connection,
+	Connect: (self: any, fn: (value: { [T]: true }, oldValue: { [T]: true }) -> ()) -> Signal.Connection,
 	DisconnectAll: (self: any) -> (),
 }
 
--- What an accord holds at runtime. The exported types leave this out.
---
--- These two names don't collide in Luau's table hash. A pair that collides costs
--- about 5 ns on every method call, so don't rename either one.
-type Internals = {
-	_value: any,
-	_connectionsHead: Signal.ConnectionNode?, -- `false` when empty, see Connectable in Signal
-}
-
--- Stops once a handler has set a newer value, because every handler already got
--- that one. The rest of the handlers would otherwise end on the older value.
---
--- Callers check for handlers first, which saves a function call on every write
--- that has none.
-local function fire(self: Internals, value: any, oldValue: any)
-	local connection = self._connectionsHead
-
-	while connection do
-		if connection.connected then
-			Signal.runHandler(connection._fn, value, oldValue)
-
-			-- NaN is never equal to itself, but NaN after NaN isn't a newer value.
-			local newest = self._value
-			if not rawequal(newest, value) and (newest == newest or value == value) then
-				return
-			end
-		end
-
-		connection = connection._next
-	end
-end
-
-local function get(self: Internals): any
+local function get(self: any): any
 	return self._value
 end
 
-local function set(self: Internals, value: any)
+local function set(self: any, value: any)
 	local oldValue = self._value
 
 	-- The same unfrozen table counts as a change, because it may have been edited.
@@ -108,13 +75,14 @@ local function set(self: Internals, value: any)
 
 	self._value = value
 
+	-- Checking for handlers saves a function call on every write that has none.
 	if self._connectionsHead then
 		fire(self, value, oldValue)
 	end
 end
 
 -- Returning nil cancels, but it doesn't undo edits that fn made to the table.
-local function updateCollection(self: Internals, fn: (value: any) -> any)
+local function updateCollection(self: any, fn: (value: any) -> any)
 	local value = fn(self._value)
 
 	if value ~= nil then
@@ -122,34 +90,30 @@ local function updateCollection(self: Internals, fn: (value: any) -> any)
 	end
 end
 
-local function put(self: Internals, key: any, item: any)
+local function put(self: any, key: any, item: any)
 	local items = self._value
 
-	if items[key] == item then
-		return
-	end
+	if items[key] ~= item then
+		items[key] = item
 
-	items[key] = item
-
-	if self._connectionsHead then
-		fire(self, items, items)
+		if self._connectionsHead then
+			fire(self, items, items)
+		end
 	end
 end
 
-local function removeKey(self: Internals, key: any)
+local function removeKey(self: any, key: any)
 	put(self, key, nil)
 end
 
 local valueMethods: Value<any> = {
 	get = get,
 	set = set,
-	update = function(self: Internals, fn)
+	update = function(self, fn)
 		set(self, fn(self._value))
 	end,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
-
-	-- alias
 	Connect = Signal.connect,
 	DisconnectAll = Signal.disconnectAll,
 }
@@ -162,8 +126,6 @@ local dictMethods: Dict<any, any> = {
 	remove = removeKey,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
-
-	-- alias
 	Connect = Signal.connect,
 	DisconnectAll = Signal.disconnectAll,
 }
@@ -172,7 +134,7 @@ local listMethods: List<any> = {
 	get = get,
 	set = set,
 	update = updateCollection,
-	insert = function(self: Internals, item)
+	insert = function(self, item)
 		local items = self._value
 
 		table.insert(items, item)
@@ -181,23 +143,19 @@ local listMethods: List<any> = {
 			fire(self, items, items)
 		end
 	end,
-	remove = function(self: Internals, index)
+	remove = function(self, index)
 		local items = self._value
 
-		if items[index] == nil then
-			return
-		end
+		if items[index] ~= nil then
+			table.remove(items, index)
 
-		table.remove(items, index)
-
-		if self._connectionsHead then
-			fire(self, items, items)
+			if self._connectionsHead then
+				fire(self, items, items)
+			end
 		end
 	end,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
-
-	-- alias
 	Connect = Signal.connect,
 	DisconnectAll = Signal.disconnectAll,
 }
@@ -206,14 +164,12 @@ local setMethods: Set<any> = {
 	get = get,
 	set = set,
 	update = updateCollection,
-	insert = function(self: Internals, item)
+	insert = function(self, item)
 		put(self, item, true)
 	end,
 	remove = removeKey,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
-
-	-- alias
 	Connect = Signal.connect,
 	DisconnectAll = Signal.disconnectAll,
 }
@@ -223,6 +179,9 @@ local dictMeta = { __index = dictMethods }
 local listMeta = { __index = listMethods }
 local setMeta = { __index = setMethods }
 
+-- An empty `_connectionsHead` is `false`, because a nil field also looks through
+-- the metatable, which costs about 6 ns on every write. Don't rename these fields.
+-- Names that collide in Luau's table hash cost about 5 ns on every method call.
 return {
 	value = function<T>(value: T): Value<T>
 		return setmetatable({ _value = value, _connectionsHead = false }, valueMeta) :: any
