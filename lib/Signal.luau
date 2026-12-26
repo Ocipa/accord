@@ -68,12 +68,12 @@ export type Signal<T...> = {
 	Destroy: (self: any) -> (),
 }
 
--- What a connection holds at runtime. A list ends in `false`, but the types say
--- nil, because the old type solver can't narrow `false`.
+-- A list ends in `false`, but the types say nil, because the old type solver
+-- can't narrow `false`.
 export type ConnectionNode = {
 	connected: boolean,
 
-	_signal: { _connectionsHead: ConnectionNode? }, -- a signal or an accord
+	_host: { _connectionsHead: ConnectionNode? },
 	_fn: (...any) -> (),
 	_next: ConnectionNode?,
 }
@@ -101,10 +101,10 @@ function connectionModule.disconnect(self: ConnectionNode)
 	-- currently sitting on this node will be able to iterate forwards off of
 	-- it, but any subsequent fire calls will not hit it, and it will be GCed
 	-- when no more fire calls are sitting on it.
-	if self._signal._connectionsHead == self then
-		self._signal._connectionsHead = self._next
+	if self._host._connectionsHead == self then
+		self._host._connectionsHead = self._next
 	else
-		local prev = self._signal._connectionsHead
+		local prev = self._host._connectionsHead
 		while prev and prev._next ~= (self :: any) do
 			prev = prev._next
 		end
@@ -126,7 +126,7 @@ function signalModule:connect(fn)
 	local connection = setmetatable({
 		connected = true,
 
-		_signal = self,
+		_host = self,
 		_fn = fn,
 		_next = self._connectionsHead,
 	}, connectionMetatable) :: any
@@ -182,13 +182,12 @@ signalModule.destroy = signalModule.disconnectAll
 signalModule.Destroy = signalModule.disconnectAll
 
 function signalModule:fire(...)
-	local value = self._value
+	local firedValue = self._value
 	local item: ConnectionNode? = self._connectionsHead
 
-	-- Accords fire through this too, and only they have a `_value`. An accord stops
-	-- once a handler has set a newer value, because every handler already got that
-	-- one. NaN after NaN isn't newer, though NaN isn't equal to itself.
-	while item and (rawequal(self._value, value) or (self._value ~= self._value and value ~= value)) do
+	-- Only accords have a `_value`. They stop once a handler sets a newer one,
+	-- because every handler already got it. NaN never equals itself.
+	while item and (rawequal(self._value, firedValue) or (self._value ~= self._value and firedValue ~= firedValue)) do
 		if item.connected then
 			if not freeRunnerThread then
 				freeRunnerThread = coroutine.create(runEventHandlerInFreeThread)
@@ -211,7 +210,6 @@ local constructors = {
 		return setmetatable({ _connectionsHead = false }, signalMetatable) :: any
 	end,
 
-	-- Accords hold their own connections, so they use these directly.
 	connect = signalModule.connect,
 	disconnectAll = signalModule.disconnectAll,
 	fire = signalModule.fire,

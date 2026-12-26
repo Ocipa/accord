@@ -1,12 +1,7 @@
 local test = require("@std/test")
 
--- The package itself, so that lib/init.luau is covered too.
 local Accord = require("./")
 
--- Accords catch errors in their handlers, and a failed assert is an error too.
--- So handlers only record what happened, and the asserts come after setting.
-
--- For the rules that kinds share. Every kind can hold an empty table.
 local collections: { [string]: (value: any) -> any } = {
 	dict = Accord.dict,
 	list = Accord.list,
@@ -15,12 +10,10 @@ local collections: { [string]: (value: any) -> any } = {
 local kinds = table.clone(collections)
 kinds.value = Accord.value
 
--- Typed like a hook, which takes every kind.
 local function read<T>(accord: Accord.Accord<T>): T
 	return accord:get()
 end
 
--- Connects a handler that records the values it is called with.
 local function record<T>(accord: Accord.Accord<T>)
 	local calls: { { value: T, oldValue: T } } = {}
 	accord:connect(function(value, oldValue)
@@ -30,8 +23,6 @@ local function record<T>(accord: Accord.Accord<T>)
 	return calls
 end
 
--- Connects three handlers that record the last value they are called with. The
--- one at `index` also calls `react`, which can set the accord again.
 local function recordLast<T>(accord: Accord.Accord<T>, index: number, react: (value: T) -> ())
 	local last: { T } = {}
 	for i = 1, 3 do
@@ -243,7 +234,6 @@ test.suite("Accord", function(suite)
 
 			assert.eq(#calls, 0, name)
 			assert.that(rawequal(accord:get(), items), name)
-			-- The edit is not undone.
 			assert.eq(items[1], true, name)
 		end
 	end)
@@ -407,7 +397,6 @@ test.suite("Accord", function(suite)
 	end)
 
 	suite:case("every handler ends on the newest value when one sets the accord", function(assert)
-		-- Covers the first, middle and last connection.
 		for index = 1, 3 do
 			local count = Accord.value(0)
 			local last = recordLast(count, index, function()
@@ -496,7 +485,6 @@ test.suite("Accord", function(suite)
 	end)
 
 	suite:case("every handler ends on the newest table when an edit sets the accord", function(assert)
-		-- The metatable of the edited table does that, in the middle of the edit.
 		local function check(new: (value: any) -> any, metamethod: string, edit: (accord: any) -> ())
 			local accord: any
 			local newest = {}

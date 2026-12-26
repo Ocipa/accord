@@ -1,7 +1,6 @@
 local Signal = require("./Signal")
-local fire = Signal.fire
+local fire = Signal.fire -- check for handlers first, to save the call on every write without any
 
--- For hooks. No kind is built from it.
 export type Accord<T> = {
 	get: (self: any) -> T,
 	connect: (self: any, fn: (value: T, oldValue: T) -> ()) -> Signal.Connection,
@@ -61,14 +60,10 @@ export type Set<T> = {
 	DisconnectAll: (self: any) -> (),
 }
 
--- What an accord holds at runtime. The exported types leave this out.
---
--- An empty `_connectionsHead` is `false`, because a nil field also looks through
--- the metatable, which costs about 6 ns on every write. Don't rename these fields.
--- Names that collide in Luau's table hash cost about 5 ns on every method call.
+-- Don't rename these fields. Names that collide in Luau's table hash cost ~5 ns per method call.
 type Internals = {
 	_value: any,
-	_connectionsHead: Signal.ConnectionNode | false,
+	_connectionsHead: Signal.ConnectionNode | false, -- not nil, which falls through to `__index`: ~6 ns per write
 }
 
 local function get(self: Internals): any
@@ -78,20 +73,17 @@ end
 local function set(self: Internals, value: any)
 	local oldValue = self._value
 
-	-- The same unfrozen table counts as a change, because it may have been edited.
 	if value == oldValue and (type(value) ~= "table" or table.isfrozen(value)) then
 		return
 	end
 
 	self._value = value
 
-	-- Checking for handlers saves a function call on every write that has none.
 	if self._connectionsHead then
 		fire(self, value, oldValue)
 	end
 end
 
--- Returning nil cancels, but it doesn't undo edits that fn made to the table.
 local function updateCollection(self: Internals, fn: (value: any) -> any)
 	local value = fn(self._value)
 
@@ -106,10 +98,12 @@ local function put(self: Internals, key: any, item: any)
 	if items[key] ~= item then
 		items[key] = item
 
-		-- If a metamethod of `items` set the accord, every handler already got the
-		-- newer value. Firing `items` would leave them on the older one.
-		if self._connectionsHead and rawequal(self._value, items) then
-			fire(self, items, items)
+		if self._connectionsHead then
+			local replacedByMetamethod = not rawequal(self._value, items)
+
+			if not replacedByMetamethod then
+				fire(self, items, items)
+			end
 		end
 	end
 end
@@ -161,8 +155,12 @@ local listMethods: List<any> = {
 		if items[index] ~= nil then
 			table.remove(items, index)
 
-			if self._connectionsHead and rawequal(self._value, items) then -- see put
-				fire(self, items, items)
+			if self._connectionsHead then
+				local replacedByMetamethod = not rawequal(self._value, items)
+
+				if not replacedByMetamethod then
+					fire(self, items, items)
+				end
 			end
 		end
 	end,

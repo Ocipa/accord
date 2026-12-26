@@ -38,7 +38,7 @@ scores:remove("red")
 local queue = Accord.list({} :: { string })
 
 queue:insert("first") -- adds to the end
-queue:remove(1) -- takes an index
+queue:remove(1)
 ```
 
 `Accord.set` holds each item once.
