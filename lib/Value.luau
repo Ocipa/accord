@@ -1,6 +1,5 @@
 local Shared = require("./Shared")
 local Signal = require("./Signal")
-local set = Shared.set
 
 export type Value<T> = {
 	get: (self: any) -> T,
@@ -16,10 +15,8 @@ export type Value<T> = {
 
 local methods: Value<any> = {
 	get = Shared.get,
-	set = set,
-	update = function(self: Shared.Internals, fn)
-		set(self, fn(self._value))
-	end,
+	set = Shared.set,
+	update = Shared.updateValue,
 	connect = Signal.connect,
 	disconnectAll = Signal.disconnectAll,
 	Connect = Signal.connect,

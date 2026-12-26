@@ -25,6 +25,11 @@ local function set(self: Internals, value: any)
 	end
 end
 
+-- Only values use this. It is here because Luau only inlines `set` within its own file: ~6 ns per update.
+local function updateValue(self: Internals, fn: (value: any) -> any)
+	set(self, fn(self._value))
+end
+
 local function updateCollection(self: Internals, fn: (value: any) -> any)
 	local value = fn(self._value)
 
@@ -65,6 +70,7 @@ end
 return {
 	get = get,
 	set = set,
+	updateValue = updateValue,
 	updateCollection = updateCollection,
 	put = put,
 	addKey = addKey,
