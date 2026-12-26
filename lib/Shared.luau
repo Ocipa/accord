@@ -25,7 +25,7 @@ local function set(self: Internals, value: any)
 	end
 end
 
--- Only values use this. It is here because Luau only inlines `set` within its own file: ~6 ns per update.
+-- Only values use this. It is here because Luau only inlines `set` within its own file.
 local function updateValue(self: Internals, fn: (value: any) -> any)
 	set(self, fn(self._value))
 end
@@ -58,7 +58,7 @@ local function put(self: Internals, key: any, item: any)
 	end
 end
 
--- Only sets use this. It is here because Luau only inlines `put` within its own file: ~24 ns per insert.
+-- Only sets use this. It is here because Luau only inlines `put` within its own file.
 local function addKey(self: Internals, key: any)
 	put(self, key, true)
 end

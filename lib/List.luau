@@ -1,6 +1,6 @@
 local Shared = require("./Shared")
 local Signal = require("./Signal")
-local fire = Signal.fire -- check for handlers first, to save the call on every write without any
+local fire = Signal.fire
 
 export type List<T> = {
 	get: (self: any) -> { T },

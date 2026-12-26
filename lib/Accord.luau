@@ -14,7 +14,7 @@ export type Dict<K, V> = Dict.Dict<K, V>
 export type List<T> = List.List<T>
 export type Set<T> = Set.Set<T>
 
--- Locals, because reading these from the modules inside `is` costs up to ~20 ns per call.
+-- Locals, because reading these from the modules inside `is` would slow down every call.
 local valueMeta = Value.metatable
 local dictMeta = Dict.metatable
 local listMeta = List.metatable

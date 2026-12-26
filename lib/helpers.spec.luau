@@ -1,5 +1,3 @@
--- Has no tests. The `.spec` in its name keeps it out of the published package.
-
 local Accord = require("./")
 
 local equalToAll = {
