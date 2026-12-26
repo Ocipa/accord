@@ -1,6 +1,5 @@
-local Shared = require("./Shared")
 local Signal = require("./Signal")
-local fire = Signal.fire
+local fire = Signal.fire -- check for handlers first, to save the call on every write without any
 
 export type List<T> = {
 	get: (self: any) -> { T },
@@ -16,11 +15,43 @@ export type List<T> = {
 	DisconnectAll: (self: any) -> (),
 }
 
+-- Don't rename these fields. Names that collide in Luau's table hash cost ~5 ns per method call.
+type Internals = {
+	_value: any,
+	_connectionsHead: Signal.ConnectionNode | false, -- not nil, which falls through to `__index`: ~6 ns per write
+}
+
+local function get(self: Internals): any
+	return self._value
+end
+
+local function set(self: Internals, value: any)
+	local oldValue = self._value
+
+	if value == oldValue and (type(value) ~= "table" or table.isfrozen(value)) then
+		return
+	end
+
+	self._value = value
+
+	if self._connectionsHead then
+		fire(self, value, oldValue)
+	end
+end
+
+local function update(self: Internals, fn: (value: any) -> any)
+	local value = fn(self._value)
+
+	if value ~= nil then
+		set(self, value)
+	end
+end
+
 local methods: List<any> = {
-	get = Shared.get,
-	set = Shared.set,
-	update = Shared.updateCollection,
-	insert = function(self: Shared.Internals, item)
+	get = get,
+	set = set,
+	update = update,
+	insert = function(self: Internals, item)
 		local items = self._value
 
 		table.insert(items, item)
@@ -29,7 +60,7 @@ local methods: List<any> = {
 			fire(self, items, items)
 		end
 	end,
-	remove = function(self: Shared.Internals, index)
+	remove = function(self: Internals, index)
 		local items = self._value
 
 		if items[index] ~= nil then

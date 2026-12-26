@@ -22,6 +22,36 @@ test.suite("List", function(suite)
 		assert.that(rawequal(names:get(), second))
 	end)
 
+	suite:case("set fires for a different table, also with equal items", function(assert)
+		local older, newer = { "a" }, { "a" }
+		local names = Accord.list(older)
+		local calls = record(names)
+
+		names:set(newer)
+
+		assert.eq(#calls, 1)
+		assert.that(rawequal(calls[1].value, newer))
+		assert.that(rawequal(calls[1].oldValue, older))
+	end)
+
+	suite:case("set fires for the same table unless it is frozen", function(assert)
+		local unfrozen: { string } = {}
+		local frozen: any = table.freeze({})
+		local names = Accord.list(unfrozen)
+		local calls = record(names)
+
+		names:set(unfrozen)
+		assert.eq(#calls, 1)
+		assert.that(rawequal(calls[1].value, unfrozen))
+		assert.that(rawequal(calls[1].oldValue, unfrozen))
+
+		names:set(frozen)
+		names:set(frozen)
+		assert.eq(#calls, 2)
+		assert.that(rawequal(calls[2].value, frozen))
+		assert.that(rawequal(calls[2].oldValue, unfrozen))
+	end)
+
 	suite:case("list insert appends and always fires", function(assert)
 		local names: Accord.List<string> = Accord.list({ "a" })
 		local calls = record(names)
@@ -101,16 +131,71 @@ test.suite("List", function(suite)
 		assert.eq(lengths, { 2, 2, 2 })
 	end)
 
-	suite:case("returning nil from update cancels", function(assert)
-		local names = Accord.list({ "a" })
+	suite:case("every handler ends on the newest table when one sets the accord", function(assert)
+		local older, newest = {}, {}
+		local names = Accord.list({})
+		local last = {}
+		for i = 1, 3 do
+			names:connect(function(value)
+				last[i] = value
+				if i == 2 and rawequal(value, older) then
+					names:set(newest)
+				end
+			end)
+		end
+
+		names:set(older)
+
+		assert.that(rawequal(names:get(), newest))
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
+		end
+	end)
+
+	suite:case("update can replace the table", function(assert)
+		local older, newer = {}, {}
+		local names = Accord.list(older)
 		local calls = record(names)
 
 		names:update(function()
+			return newer
+		end)
+
+		assert.that(rawequal(names:get(), newer))
+		assert.eq(#calls, 1)
+		assert.that(rawequal(calls[1].value, newer))
+		assert.that(rawequal(calls[1].oldValue, older))
+	end)
+
+	suite:case("returning nil from update cancels, but keeps edits", function(assert)
+		local items: { string } = {}
+		local names = Accord.list(items)
+		local calls = record(names)
+
+		names:update(function(value)
+			value[1] = "a"
 			return nil
 		end)
 
-		assert.eq(names:get(), { "a" })
 		assert.eq(#calls, 0)
+		assert.that(rawequal(names:get(), items))
+		assert.eq(items, { "a" })
+	end)
+
+	suite:case("update fires for the same table unless it is frozen", function(assert)
+		local items = {}
+		local names = Accord.list(items)
+		local calls = record(names)
+		local function same(value: any): any
+			return value
+		end
+
+		names:update(same)
+		assert.eq(#calls, 1)
+
+		table.freeze(items)
+		names:update(same)
+		assert.eq(#calls, 1)
 	end)
 
 	suite:case("connects and disconnects, also by the aliases", function(assert)
