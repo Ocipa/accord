@@ -11,6 +11,10 @@ local function record<T>(accord: Accord.Accord<T>)
 	return calls
 end
 
+local function same(value: any): any
+	return value
+end
+
 test.suite("Value", function(suite)
 	suite:case("holds the table it is given instead of a copy", function(assert)
 		local first, second = {}, {}
@@ -91,9 +95,7 @@ test.suite("Value", function(suite)
 		count:update(function(value)
 			return (value :: number) + 1
 		end)
-		count:update(function(value)
-			return value
-		end)
+		count:update(same)
 		count:update(function()
 			return nil
 		end)
@@ -106,9 +108,6 @@ test.suite("Value", function(suite)
 		local items = {}
 		local accord = Accord.value(items)
 		local calls = record(accord)
-		local function same(value: any): any
-			return value
-		end
 
 		accord:update(same)
 		assert.eq(#calls, 1)

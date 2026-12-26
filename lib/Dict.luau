@@ -15,7 +15,8 @@ export type Dict<K, V> = {
 	DisconnectAll: (self: any) -> (),
 }
 
--- Don't rename these fields. Names that collide in Luau's table hash cost ~5 ns per method call.
+-- Don't rename these fields. `Signal` uses them by name, and names that collide in Luau's table hash cost ~5 ns
+-- per method call.
 type Internals = {
 	_value: any,
 	_connectionsHead: Signal.ConnectionNode | false, -- not nil, which falls through to `__index`: ~6 ns per write

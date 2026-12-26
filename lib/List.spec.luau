@@ -131,6 +131,27 @@ test.suite("List", function(suite)
 		assert.eq(lengths, { 2, 2, 2 })
 	end)
 
+	suite:case("every handler ends on the newest table when one sets the accord", function(assert)
+		local older, newest = {}, {}
+		local names = Accord.list({})
+		local last = {}
+		for i = 1, 3 do
+			names:connect(function(value)
+				last[i] = value
+				if i == 2 and rawequal(value, older) then
+					names:set(newest)
+				end
+			end)
+		end
+
+		names:set(older)
+
+		assert.that(rawequal(names:get(), newest))
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
+		end
+	end)
+
 	suite:case("update can replace the table", function(assert)
 		local older, newer = {}, {}
 		local names = Accord.list(older)

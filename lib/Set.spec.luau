@@ -109,6 +109,27 @@ test.suite("Set", function(suite)
 		assert.that(rawequal(calls[1].value, newest))
 	end)
 
+	suite:case("every handler ends on the newest table when one sets the accord", function(assert)
+		local older, newest = {}, {}
+		local tags = Accord.set({})
+		local last = {}
+		for i = 1, 3 do
+			tags:connect(function(value)
+				last[i] = value
+				if i == 2 and rawequal(value, older) then
+					tags:set(newest)
+				end
+			end)
+		end
+
+		tags:set(older)
+
+		assert.that(rawequal(tags:get(), newest))
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
+		end
+	end)
+
 	suite:case("update can replace the table", function(assert)
 		local older, newer = {}, {}
 		local tags = Accord.set(older)

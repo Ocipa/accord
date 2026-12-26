@@ -154,6 +154,27 @@ test.suite("Dict", function(suite)
 		assert.that(rawequal(calls[1].value, newest))
 	end)
 
+	suite:case("every handler ends on the newest table when one sets the accord", function(assert)
+		local older, newest = {}, {}
+		local scores = Accord.dict({})
+		local last = {}
+		for i = 1, 3 do
+			scores:connect(function(value)
+				last[i] = value
+				if i == 2 and rawequal(value, older) then
+					scores:set(newest)
+				end
+			end)
+		end
+
+		scores:set(older)
+
+		assert.that(rawequal(scores:get(), newest))
+		for i = 1, 3 do
+			assert.that(rawequal(last[i], newest))
+		end
+	end)
+
 	suite:case("update can replace the table", function(assert)
 		local older, newer = {}, {}
 		local scores = Accord.dict(older)
