@@ -46,15 +46,13 @@ end
 -- Reports an error from a resumed thread without throwing it at the caller so
 -- that the signal still runs the rest of its handlers. Only Roblox's task
 -- library can do that, so in plain Luau the error is printed instead.
-local function reportError(thread: thread, success: boolean, err: unknown)
-	if not success then
-		local trace = debug.traceback(thread, tostring(err))
+local function reportError(thread: thread, err: unknown)
+	local trace = debug.traceback(thread, tostring(err))
 
-		if task then
-			task.spawn(error, trace, 0)
-		else
-			print(trace)
-		end
+	if task then
+		task.spawn(error, trace, 0)
+	else
+		print(trace)
 	end
 end
 
@@ -70,9 +68,9 @@ export type Signal<T...> = {
 	Destroy: (self: any) -> (),
 }
 
--- What a connection holds at runtime. A list ends in `false` instead of nil, but
--- the old type solver can't narrow that.
-type ConnectionNode = {
+-- What a connection holds at runtime. A list ends in `false`, but the types say
+-- nil, because the old type solver can't narrow `false`.
+export type ConnectionNode = {
 	connected: boolean,
 
 	_signal: { _connectionsHead: ConnectionNode? }, -- a signal or an accord
@@ -122,6 +120,7 @@ connectionModule.destroy = connectionModule.disconnect
 connectionModule.Destroy = connectionModule.disconnect
 
 local signalModule = {} :: Signal<...any>
+local signalMetatable = { __index = signalModule }
 
 function signalModule:connect(fn)
 	local connection = setmetatable({
@@ -155,9 +154,9 @@ function signalModule:once(fn)
 end
 
 function signalModule:getConnections()
-	local items = {}
+	local items: { any } = {}
 
-	local item = self._connectionsHead
+	local item: ConnectionNode? = self._connectionsHead
 
 	while item do
 		table.insert(items, item)
@@ -168,7 +167,7 @@ function signalModule:getConnections()
 end
 
 function signalModule:disconnectAll()
-	local item = self._connectionsHead
+	local item: ConnectionNode? = self._connectionsHead
 
 	while item do
 		item.connected = false
@@ -179,23 +178,28 @@ function signalModule:disconnectAll()
 end
 
 -- alias
-(signalModule :: any).destroy = signalModule.disconnectAll;
-(signalModule :: any).Destroy = signalModule.disconnectAll
+signalModule.destroy = signalModule.disconnectAll
+signalModule.Destroy = signalModule.disconnectAll
 
 function signalModule:fire(...)
 	local value = self._value
-	local item = self._connectionsHead
+	local item: ConnectionNode? = self._connectionsHead
 
-	-- An accord stops once a handler has set a newer value, because every handler
-	-- already got that one. NaN after NaN isn't newer, though it isn't equal either.
-	while item and (rawequal(self._value, value) or self._value ~= self._value and value ~= value) do
+	-- Accords fire through this too, and only they have a `_value`. An accord stops
+	-- once a handler has set a newer value, because every handler already got that
+	-- one. NaN after NaN isn't newer, though NaN isn't equal to itself.
+	while item and (rawequal(self._value, value) or (self._value ~= self._value and value ~= value)) do
 		if item.connected then
 			if not freeRunnerThread then
 				freeRunnerThread = coroutine.create(runEventHandlerInFreeThread)
 			end
 
 			local thread = freeRunnerThread :: thread
-			reportError(thread, coroutine.resume(thread, item._fn, ...))
+			local success, err = coroutine.resume(thread, item._fn, ...)
+
+			if not success then
+				reportError(thread, err)
+			end
 		end
 
 		item = item._next
@@ -204,9 +208,7 @@ end
 
 local constructors = {
 	new = function<T...>(): Signal<T...>
-		local self = { _connectionsHead = false }
-
-		return setmetatable(self, { __index = signalModule }) :: any
+		return setmetatable({ _connectionsHead = false }, signalMetatable) :: any
 	end,
 
 	-- Accords hold their own connections, so they use these directly.

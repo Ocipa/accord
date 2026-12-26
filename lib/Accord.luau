@@ -61,11 +61,21 @@ export type Set<T> = {
 	DisconnectAll: (self: any) -> (),
 }
 
-local function get(self: any): any
+-- What an accord holds at runtime. The exported types leave this out.
+--
+-- An empty `_connectionsHead` is `false`, because a nil field also looks through
+-- the metatable, which costs about 6 ns on every write. Don't rename these fields.
+-- Names that collide in Luau's table hash cost about 5 ns on every method call.
+type Internals = {
+	_value: any,
+	_connectionsHead: Signal.ConnectionNode | false,
+}
+
+local function get(self: Internals): any
 	return self._value
 end
 
-local function set(self: any, value: any)
+local function set(self: Internals, value: any)
 	local oldValue = self._value
 
 	-- The same unfrozen table counts as a change, because it may have been edited.
@@ -82,7 +92,7 @@ local function set(self: any, value: any)
 end
 
 -- Returning nil cancels, but it doesn't undo edits that fn made to the table.
-local function updateCollection(self: any, fn: (value: any) -> any)
+local function updateCollection(self: Internals, fn: (value: any) -> any)
 	local value = fn(self._value)
 
 	if value ~= nil then
@@ -90,26 +100,28 @@ local function updateCollection(self: any, fn: (value: any) -> any)
 	end
 end
 
-local function put(self: any, key: any, item: any)
+local function put(self: Internals, key: any, item: any)
 	local items = self._value
 
 	if items[key] ~= item then
 		items[key] = item
 
-		if self._connectionsHead then
+		-- If a metamethod of `items` set the accord, every handler already got the
+		-- newer value. Firing `items` would leave them on the older one.
+		if self._connectionsHead and rawequal(self._value, items) then
 			fire(self, items, items)
 		end
 	end
 end
 
-local function removeKey(self: any, key: any)
+local function removeKey(self: Internals, key: any)
 	put(self, key, nil)
 end
 
 local valueMethods: Value<any> = {
 	get = get,
 	set = set,
-	update = function(self, fn)
+	update = function(self: Internals, fn)
 		set(self, fn(self._value))
 	end,
 	connect = Signal.connect,
@@ -134,7 +146,7 @@ local listMethods: List<any> = {
 	get = get,
 	set = set,
 	update = updateCollection,
-	insert = function(self, item)
+	insert = function(self: Internals, item)
 		local items = self._value
 
 		table.insert(items, item)
@@ -143,13 +155,13 @@ local listMethods: List<any> = {
 			fire(self, items, items)
 		end
 	end,
-	remove = function(self, index)
+	remove = function(self: Internals, index)
 		local items = self._value
 
 		if items[index] ~= nil then
 			table.remove(items, index)
 
-			if self._connectionsHead then
+			if self._connectionsHead and rawequal(self._value, items) then -- see put
 				fire(self, items, items)
 			end
 		end
@@ -164,7 +176,7 @@ local setMethods: Set<any> = {
 	get = get,
 	set = set,
 	update = updateCollection,
-	insert = function(self, item)
+	insert = function(self: Internals, item)
 		put(self, item, true)
 	end,
 	remove = removeKey,
@@ -179,9 +191,6 @@ local dictMeta = { __index = dictMethods }
 local listMeta = { __index = listMethods }
 local setMeta = { __index = setMethods }
 
--- An empty `_connectionsHead` is `false`, because a nil field also looks through
--- the metatable, which costs about 6 ns on every write. Don't rename these fields.
--- Names that collide in Luau's table hash cost about 5 ns on every method call.
 return {
 	value = function<T>(value: T): Value<T>
 		return setmetatable({ _value = value, _connectionsHead = false }, valueMeta) :: any

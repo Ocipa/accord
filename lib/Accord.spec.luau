@@ -494,4 +494,32 @@ test.suite("Accord", function(suite)
 
 		assert.eq(lengths, { 2, 2, 2 })
 	end)
+
+	suite:case("every handler ends on the newest table when an edit sets the accord", function(assert)
+		-- The metatable of the edited table does that, in the middle of the edit.
+		local function check(new: (value: any) -> any, metamethod: string, edit: (accord: any) -> ())
+			local accord: any
+			local newest = {}
+			accord = new(setmetatable({}, {
+				[metamethod] = function()
+					accord:set(newest)
+					return "a"
+				end,
+			}))
+			local last = recordLast(accord, 0, function() end)
+
+			edit(accord)
+
+			for i = 1, 3 do
+				assert.that(rawequal(last[i], newest), metamethod)
+			end
+		end
+
+		check(Accord.dict, "__newindex", function(scores)
+			scores:put("red", 1)
+		end)
+		check(Accord.list, "__index", function(names)
+			names:remove(1)
+		end)
+	end)
 end)
